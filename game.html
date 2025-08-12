@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Survival Game</title>
+  <style>
+    body { margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: #222; font-family: Arial, sans-serif; }
+    #game-container { position: relative; width: 600px; height: 400px; border: 2px solid #fff; }
+    canvas { display: block; }
+    #ui { position: absolute; top: 10px; left: 10px; color: white; background: rgba(0, 0, 0, 0.7); padding: 10px; }
+    #inventory, #crafting { margin-bottom: 10px; }
+    button { margin: 5px; padding: 5px 10px; cursor: pointer; }
+    .day { background: #87ceeb; }
+    .night { background: #2c3e50; }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="gameCanvas" width="600" height="400"></canvas>
+    <div id="ui">
+      <div id="status">Hunger: <span id="hunger">100</span> | Day: <span id="day">1</span> | Time: <span id="time">Day</span></div>
+      <div id="inventory">Inventory: Wood: 0, Stone: 0, Food: 0</div>
+      <div id="crafting">
+        <button onclick="craftItem('fire')">Craft Fire (5 Wood)</button>
+        <button onclick="craftItem('shelter')">Craft Shelter (10 Wood, 5 Stone)</button>
+        <button onclick="moveField()">Move to New Field (Hunger -20)</button>
+      </div>
+      <div id="message"></div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const gridSize = 20;
+    const mapWidth = canvas.width / gridSize;
+    const mapHeight = canvas.height / gridSize;
+
+    let player = { x: 15, y: 10, hunger: 100, hasFire: false, hasShelter: false };
+    let inventory = { wood: 0, stone: 0, food: 0 };
+    let resources = [];
+    let day = 1;
+    let isDay = true;
+    let timeCounter = 0;
+    const dayNightCycle = 600; // Frames for one cycle (10 seconds at 60 FPS)
+
+    // Generate random resources
+    function initMap() {
+      resources = [];
+      for (let i = 0; i < 20; i++) {
+        resources.push({
+          x: Math.floor(Math.random() * mapWidth),
+          y: Math.floor(Math.random() * mapHeight),
+          type: ['wood', 'stone', 'food'][Math.floor(Math.random() * 3)]
+        });
+      }
+    }
+
+    // Move to new field
+    window.moveField = function() {
+      if (player.hunger >= 20) {
+        player.hunger -= 20;
+        initMap();
+        showMessage('Moved to a new field with fresh resources!');
+      } else {
+        showMessage('Not enough hunger to move!');
+      }
+    };
+
+    // Draw game
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = isDay ? '#87ceeb' : '#2c3e50';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      resources.forEach(r => {
+        ctx.fillStyle = r.type === 'wood' ? '#8b4513' : r.type === 'stone' ? '#808080' : '#ff4500';
+        ctx.fillRect(r.x * gridSize, r.y * gridSize, gridSize, gridSize);
+      });
+
+      ctx.fillStyle = '#00ff00';
+      ctx.fillRect(player.x * gridSize, player.y * gridSize, gridSize, gridSize);
+
+      document.getElementById('hunger').textContent = Math.floor(player.hunger);
+      document.getElementById('day').textContent = day;
+      document.getElementById('time').textContent = isDay ? 'Day' : 'Night';
+      document.getElementById('inventory').textContent = `Inventory: Wood: ${inventory.wood}, Stone: ${inventory.stone}, Food: ${inventory.food}`;
+    }
+
+    // Move player
+    document.addEventListener('keydown', (e) => {
+      let newX = player.x, newY = player.y;
+      if (e.key === 'ArrowUp') newY--;
+      if (e.key === 'ArrowDown') newY++;
+      if (e.key === 'ArrowLeft') newX--;
+      if (e.key === 'ArrowRight') newX++;
+      if (newX >= 0 && newX < mapWidth && newY >= 0 && newY < mapHeight) {
+        player.x = newX;
+        player.y = newY;
+        checkResourceCollision();
+      }
+    });
+
+    // Check for resource collection
+    function checkResourceCollision() {
+      resources = resources.filter(r => {
+        if (r.x === player.x && r.y === player.y) {
+          inventory[r.type]++;
+          showMessage(`Collected 1 ${r.type}!`);
+          return false;
+        }
+        return true;
+      });
+    }
+
+    // Crafting system
+    window.craftItem = function(type) {
+      if (type === 'fire' && inventory.wood >= 5 && !player.hasFire) {
+        inventory.wood -= 5;
+        player.hasFire = true;
+        showMessage('Crafted a fire! Hunger decreases slower.');
+      } else if (type === 'shelter' && inventory.wood >= 10 && inventory.stone >= 5 && !player.hasShelter) {
+        inventory.wood -= 10;
+        inventory.stone -= 5;
+        player.hasShelter = true;
+        showMessage('Crafted a shelter! Protected at night.');
+      } else {
+        showMessage('Not enough resources or already crafted!');
+      }
+    };
+
+    // Show temporary message
+    function showMessage(text) {
+      const message = document.getElementById('message');
+      message.textContent = text;
+      setTimeout(() => message.textContent = '', 2000);
+    }
+
+    // Game loop
+    function update() {
+      timeCounter++;
+      if (timeCounter >= dayNightCycle) {
+        timeCounter = 0;
+        isDay = !isDay;
+        if (!isDay) day++;
+      }
+
+      player.hunger -= player.hasFire ? 0.01 : 0.02;
+      if (!isDay && !player.hasShelter) player.hunger -= 0.2;
+      if (player.hunger <= 0) {
+        showMessage('Game Over: You starved!');
+        return;
+      }
+
+      if (inventory.food > 0 && player.hunger < 50) {
+        inventory.food--;
+        player.hunger = Math.min(100, player.hunger + 20);
+        showMessage('Ate food, hunger restored!');
+      }
+
+      draw();
+      requestAnimationFrame(update);
+    }
+
+    // Start game
+    initMap();
+    update();
+  </script>
+</body>
+</html>
